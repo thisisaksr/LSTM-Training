@@ -1,0 +1,8 @@
+venv
+checkpoints
+logs
+metrics
+models
+plots-*
+*_dataset
+*.zip

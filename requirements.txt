@@ -1,0 +1,8 @@
+opencv-python
+mediapipe
+numpy
+tensorflow
+pyautogui
+tqdm
+scikit-learn
+seaborn

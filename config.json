@@ -1,0 +1,47 @@
+{
+  "data_collection": {
+    "num_samples_per_gesture": 1000,
+    "frames_per_sample": 15,
+    "num_images_per_gesture": 15,
+    "camera_index": 0,
+    "url": "http://192.168.1.64:8080/video",
+    "dataset_dir": "dynamic_dataset",
+    "machine_id": " ",
+    "gestures": ["swipe_left", "swipe_right", "wave", "pinch", "circular"]
+  },
+  "preprocessing": {
+    "image_size": [224, 224],
+    "processed_dataset_dir": "keypoints_dataset",
+    "min_detection_confidence": 0.7,
+    "sequence_length": 15
+  },
+  "training": {
+    "model_type": "lstm",
+    "batch_size": 32,
+    "epochs": 50,
+    "validation_split": 0.2,
+    "model_save_path": "models/lstm_gesture_model.keras",
+    "learning_rate": 0.001
+  },
+  "recognition": {
+    "camera_index": 0,
+    "url": "http://192.168.1.64:8080/video",
+    "min_detection_confidence": 0.7,
+    "confidence_threshold": 0.8,
+    "screen_size": [1920, 1080],
+    "gesture_mappings": {
+      "swipe_left": { "action": "key_press", "params": { "key": "alt+left" } },
+      "swipe_right": {
+        "action": "key_press",
+        "params": { "key": "alt+right" }
+      },
+      "wave": { "action": "key_press", "params": { "key": "alt+tab" } },
+      "pinch": { "action": "key_press", "params": { "key": "ctrl++" } },
+      "circular": { "action": "key_press", "params": { "key": "ctrl+-" } }
+    }
+  },
+  "logging": {
+    "log_dir": "logs",
+    "log_level": "INFO"
+  }
+}
