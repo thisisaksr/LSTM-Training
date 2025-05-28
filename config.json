@@ -1,19 +1,27 @@
 {
   "data_collection": {
     "num_samples_per_gesture": 1000,
-    "frames_per_sample": 15,
-    "num_images_per_gesture": 15,
+    "frames_per_sample": 30,
+    "num_images_per_gesture": 30,
     "camera_index": 0,
     "url": "http://192.168.1.64:8080/video",
+    "fps": 30,
+    "resolution": [640, 480],
     "dataset_dir": "dynamic_dataset",
-    "machine_id": " ",
-    "gestures": ["swipe_left", "swipe_right", "wave", "pinch", "circular"]
+    "machine_id": "machine_01",
+    "gestures": {
+      "swipe_left": { "sequence_length": 10 },
+      "swipe_right": { "sequence_length": 10 },
+      "wave": { "sequence_length": 10 },
+      "pinch": { "sequence_length": 10 },
+      "two_finger_point": { "sequence_length": 5 }
+    }
   },
   "preprocessing": {
     "image_size": [224, 224],
     "processed_dataset_dir": "keypoints_dataset",
-    "min_detection_confidence": 0.7,
-    "sequence_length": 15
+    "min_detection_confidence": 0.5,
+    "sequence_length": 10
   },
   "training": {
     "model_type": "lstm",
@@ -26,18 +34,34 @@
   "recognition": {
     "camera_index": 0,
     "url": "http://192.168.1.64:8080/video",
-    "min_detection_confidence": 0.7,
+    "min_detection_confidence": 0.5,
     "confidence_threshold": 0.8,
-    "screen_size": [1920, 1080],
     "gesture_mappings": {
-      "swipe_left": { "action": "key_press", "params": { "key": "alt+left" } },
+      "swipe_left": {
+        "action": "key_press",
+        "params": { "key": "alt+left" },
+        "confidence_threshold": 0.8
+      },
       "swipe_right": {
         "action": "key_press",
-        "params": { "key": "alt+right" }
+        "params": { "key": "alt+right" },
+        "confidence_threshold": 0.8
       },
-      "wave": { "action": "key_press", "params": { "key": "alt+tab" } },
-      "pinch": { "action": "key_press", "params": { "key": "ctrl++" } },
-      "circular": { "action": "key_press", "params": { "key": "ctrl+-" } }
+      "wave": {
+        "action": "key_press",
+        "params": { "key": "alt+tab" },
+        "confidence_threshold": 0.8
+      },
+      "pinch": {
+        "action": "key_press",
+        "params": { "key": "ctrl+t" },
+        "confidence_threshold": 0.8
+      },
+      "two_finger_point": {
+        "action": "mouse_move",
+        "params": {},
+        "confidence_threshold": 0.6
+      }
     }
   },
   "logging": {

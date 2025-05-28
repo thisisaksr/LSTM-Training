@@ -62,7 +62,7 @@ for gesture in gestures:
     os.makedirs(os.path.join(dataset_base_dir, gesture), exist_ok=True)
 
 # Initialize webcam
-cap = cv2.VideoCapture(camera_index)
+cap = cv2.VideoCapture(camera_url)
 if not cap.isOpened():
     logging.error(f"Failed to open webcam: URL={camera_url}, Index={camera_index}")
     print(f"Error: Could not open webcam (URL={camera_url}, Index={camera_index})")

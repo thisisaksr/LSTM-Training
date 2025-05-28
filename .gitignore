@@ -1,8 +1,9 @@
 venv
 checkpoints
 logs
-metrics
+metrics*
 models
-plots-*
-*_dataset
+plots*
+*_dataset*
 *.zip
+__pycache__

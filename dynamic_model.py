@@ -1,7 +1,7 @@
 import numpy as np
 import tensorflow as tf
 from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import LSTM, Dense, Dropout
+from tensorflow.keras.layers import LSTM, Dense, Dropout, Conv1D,MaxPooling1D, Bidirectional, Attention
 from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint, ReduceLROnPlateau
 from sklearn.model_selection import train_test_split
 from tensorflow.keras.utils import to_categorical
@@ -68,17 +68,19 @@ def create_sequences(keypoint_dir, sequence_length, gestures):
     return np.array(sequences), np.array(labels)
 
 def build_model(sequence_length, num_features, num_classes):
-    """Build and compile LSTM model."""
     model = Sequential([
-        LSTM(64, input_shape=(sequence_length, num_features), return_sequences=True),
+        Conv1D(64, kernel_size=3, activation="relu", input_shape=(sequence_length, num_features)),
+        MaxPooling1D(pool_size=2),
+        Bidirectional(LSTM(128, return_sequences=True)),
         Dropout(0.3),
-        LSTM(32),
+        Attention(),
+        LSTM(64),
         Dropout(0.3),
-        Dense(16, activation="relu"),
+        Dense(64, activation="relu"),
         Dense(num_classes, activation="softmax")
     ])
     model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=0.001),
+        optimizer=tf.keras.optimizers.Adam(learning_rate=0.0005),
         loss="categorical_crossentropy",
         metrics=["accuracy"]
     )

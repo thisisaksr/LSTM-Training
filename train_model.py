@@ -58,7 +58,8 @@ def create_sequences(keypoint_dir, sequence_length, gestures):
 def build_model(sequence_length, num_features, num_classes):
     """Build and compile LSTM model."""
     model = Sequential([
-        LSTM(64, input_shape=(sequence_length, num_features), return_sequences=True),
+        tf.keras.layers.Input(shape=(sequence_length, num_features)),
+        LSTM(64, return_sequences=True),
         Dropout(0.3),
         LSTM(32),
         Dropout(0.3),
@@ -118,18 +119,7 @@ def main():
     logging.info("Model built successfully.")
 
     # Callbacks
-    os.makedirs("checkpoints", exist_ok=True)
-    callbacks = [
-        EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True, verbose=1),
-        ModelCheckpoint(
-            os.path.join("checkpoints", "lstm_model_{epoch:02d}_acc{val_accuracy:.4f}_f1{f1:.4f}.keras"),
-            monitor="val_accuracy", save_best_only=True, mode="max", verbose=1,
-            save_weights_only=False
-        ),
-        ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, min_lr=1e-6, verbose=1)
-    ]
-
-    # Custom callback for F1 score and tqdm progress
+# Custom callback for F1 score, tqdm progress, and checkpoint compatibility
     class ProgressAndMetrics(tf.keras.callbacks.Callback):
         def on_epoch_begin(self, epoch, logs=None):
             self.epoch_bar = tqdm(total=1, desc=f"Epoch {epoch+1}/{train_config['epochs']}", unit="epoch")
@@ -140,10 +130,21 @@ def main():
             y_val_pred = self.model.predict(X_val, verbose=0).argmax(axis=1)
             y_val_true = y_val.argmax(axis=1)
             f1 = f1_score(y_val_true, y_val_pred, average="macro", zero_division=0)
-            logs["f1"] = f1
+            logs["f1"] = f1  # Store F1 score in logs
             logging.info(f"Epoch {epoch+1}: F1 Score = {f1:.4f}")
 
-    callbacks.append(ProgressAndMetrics())
+# Callbacks
+    os.makedirs("checkpoints", exist_ok=True)
+    callbacks = [
+        EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True, verbose=1),
+        ModelCheckpoint(
+            os.path.join("checkpoints", "lstm_model_{epoch:02d}_acc{val_accuracy:.4f}.keras"),
+            monitor="val_accuracy", save_best_only=True, mode="max", verbose=1,
+            save_weights_only=False
+        ),
+        ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, min_lr=1e-6, verbose=1),
+        ProgressAndMetrics()  # Add custom callback after ModelCheckpoint
+    ]
 
     # Train model
     logging.info("Starting training...")

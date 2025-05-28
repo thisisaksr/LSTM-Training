@@ -52,11 +52,26 @@ def process_keypoints(image, hands):
             keypoints = np.array([[lm.x, lm.y, lm.z] for lm in landmarks])
             wrist = keypoints[0]
             keypoints = keypoints - wrist
-            return keypoints.flatten()
-        return None
+            return keypoints.flatten(), landmarks
+        return None, None
     except Exception as e:
         logging.error(f"Error processing keypoints: {str(e)}")
+        return None, None
+
+def get_mouse_position(landmarks, screen_size):
+    """Calculate mouse position from index and middle finger tips."""
+    if not landmarks:
         return None
+    # Index finger tip (landmark 8) and middle finger tip (landmark 12)
+    index_tip = landmarks[8]
+    middle_tip = landmarks[12]
+    # Compute midpoint
+    mouse_x = (index_tip.x + middle_tip.x) / 2 * screen_size[0]
+    mouse_y = (index_tip.y + middle_tip.y) / 2 * screen_size[1]
+    # Clamp to screen boundaries
+    mouse_x = max(0, min(mouse_x, screen_size[0]))
+    mouse_y = max(0, min(mouse_y, screen_size[1]))
+    return int(mouse_x), int(mouse_y)
 
 def main():
     """Main function for gesture recognition."""
@@ -70,6 +85,7 @@ def main():
         min_confidence = recognition_config["min_detection_confidence"]
         confidence_threshold = recognition_config["confidence_threshold"]
         sequence_length = preprocess_config["sequence_length"]
+        screen_size = recognition_config["screen_size"]
 
         # Setup logging
         setup_logging(log_config["log_dir"], log_config["log_level"])
@@ -105,7 +121,7 @@ def main():
                 fps = 10 / (time.time() - start_time)
                 start_time = time.time()
 
-            keypoints = process_keypoints(frame, hands)
+            keypoints, landmarks = process_keypoints(frame, hands)
             if keypoints is not None:
                 sequence.append(keypoints)
                 if len(sequence) == sequence_length:
@@ -123,7 +139,12 @@ def main():
                                 pyautogui.hotkey(*keys)
                             else:
                                 pyautogui.press(key)
-                        logging.info(f"Detected {gesture} with confidence {confidence:.2f}")
+                            logging.info(f"Detected {gesture} with confidence {confidence:.2f}, executed {key}")
+                        elif action == "mouse_move" and landmarks:
+                            mouse_pos = get_mouse_position(landmarks, screen_size)
+                            if mouse_pos:
+                                pyautogui.moveTo(mouse_pos[0], mouse_pos[1], duration=0.1)
+                                logging.info(f"Detected {gesture} with confidence {confidence:.2f}, moved mouse to {mouse_pos}")
                         cv2.putText(frame, f"Gesture: {gesture} ({confidence:.2f})", (10, 30),
                                     cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
             cv2.putText(frame, f"FPS: {fps:.1f}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
