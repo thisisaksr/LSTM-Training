@@ -53,8 +53,8 @@
         "confidence_threshold": 0.8
       },
       "pinch": {
-        "action": "key_press",
-        "params": { "key": "ctrl+t" },
+        "action": "mouse_click",
+        "params": { "button": "left" },
         "confidence_threshold": 0.8
       },
       "two_finger_point": {
