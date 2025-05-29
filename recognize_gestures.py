@@ -1,29 +1,27 @@
-import os
-import cv2
-import mediapipe as mp
 import numpy as np
 import tensorflow as tf
-import pyautogui
+import cv2
+import mediapipe as mp
 from collections import deque
-import json
+import pyautogui
 import logging
+import json
+import os
 from datetime import datetime
 import time
-
+from dynamic_model import SelfAttention
 # Setup logging
 def setup_logging(log_dir, log_level):
-    """Configure logging with timestamped log file."""
     os.makedirs(log_dir, exist_ok=True)
-    log_file = os.path.join(log_dir, f"recognition_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log")
+    log_file = os.path.join(log_dir, f"recognize_gestures_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log")
     logging.basicConfig(
         filename=log_file,
-        level=getattr(logging, log_level),
+        level=getattr(logging, log_level.upper(), logging.INFO),
         format="%(asctime)s - %(levelname)s - %(message)s"
     )
     logging.info(f"Logging initialized at {log_file}")
 
 def load_config(config_path="config.json"):
-    """Load configuration from JSON file."""
     try:
         with open(config_path, "r") as f:
             return json.load(f)
@@ -34,133 +32,168 @@ def load_config(config_path="config.json"):
         logging.error(f"Invalid JSON format in {config_path}.")
         raise
 
-def initialize_mediapipe(min_confidence):
-    """Initialize Mediapipe Hands with specified confidence."""
+def initialize_mediapipe(min_detection_confidence=0.5):
     mp_hands = mp.solutions.hands
-    return mp_hands.Hands(
+    hands = mp_hands.Hands(
+        static_image_mode=False,
         max_num_hands=1,
-        min_detection_confidence=min_confidence
+        min_detection_confidence=min_detection_confidence,
+        min_tracking_confidence=0.5
     )
+    mp_drawing = mp.solutions.drawing_utils
+    return hands, mp_drawing
 
-def process_keypoints(image, hands):
-    """Extract and normalize hand keypoints from an image."""
-    try:
-        image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-        results = hands.process(image_rgb)
-        if results.multi_hand_landmarks:
-            landmarks = results.multi_hand_landmarks[0].landmark
-            keypoints = np.array([[lm.x, lm.y, lm.z] for lm in landmarks])
-            wrist = keypoints[0]
-            keypoints = keypoints - wrist
-            return keypoints.flatten(), landmarks
-        return None, None
-    except Exception as e:
-        logging.error(f"Error processing keypoints: {str(e)}")
-        return None, None
+def process_keypoints(frame, hands, image_size):
+    frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    results = hands.process(frame_rgb)
+    keypoints = None
+    if results.multi_hand_landmarks:
+        for hand_landmarks in results.multi_hand_landmarks:
+            # Create array of shape (21, 3) for landmarks
+            keypoints = np.array([[lm.x, lm.y, lm.z] for lm in hand_landmarks.landmark])  # Shape: (21, 3)
+            # Normalize relative to wrist (landmark 0)
+            wrist = keypoints[0]  # Shape: (3,)
+            keypoints = keypoints - wrist  # Shape: (21, 3) - (3,) -> (21, 3)
+            keypoints = keypoints.flatten()  # Shape: (63,)
+    return keypoints, results
 
-def get_mouse_position(landmarks, screen_size):
-    """Calculate mouse position from index and middle finger tips."""
-    if not landmarks:
-        return None
-    # Index finger tip (landmark 8) and middle finger tip (landmark 12)
-    index_tip = landmarks[8]
-    middle_tip = landmarks[12]
-    # Compute midpoint
-    mouse_x = (index_tip.x + middle_tip.x) / 2 * screen_size[0]
-    mouse_y = (index_tip.y + middle_tip.y) / 2 * screen_size[1]
-    # Clamp to screen boundaries
-    mouse_x = max(0, min(mouse_x, screen_size[0]))
-    mouse_y = max(0, min(mouse_y, screen_size[1]))
-    return int(mouse_x), int(mouse_y)
+def execute_action(gesture, gestures_config, prev_action, screen_size, keypoints):
+    action_config = gestures_config[gesture]
+    action_type = action_config["action"]
+    params = action_config.get("params", {})
+    if action_type == "key_press":
+        if prev_action != gesture:
+            keys = params["key"].split("+")
+            # Reset mouse to screen center to avoid fail-safe
+            safe_x, safe_y = screen_size.width // 2, screen_size.height // 2
+            pyautogui.moveTo(safe_x, safe_y)
+            try:
+                pyautogui.hotkey(*keys)
+                logging.info(f"Executed key press: {params['key']} for gesture {gesture}")
+            except pyautogui.FailSafeException:
+                logging.warning(f"Key press {params['key']} for gesture {gesture} triggered fail-safe; skipping")
+            return gesture
+    elif action_type == "mouse_move" and keypoints is not None:
+        # Use index finger tip (landmark 8) for mouse position
+        index_tip = keypoints[8*3:8*3+2]  # x, y of landmark 8 (normalized)
+        # Log raw keypoints for debugging
+        logging.debug(f"Index tip (normalized): {index_tip}")
+        # Clamp normalized coordinates to [0, 1] to handle detection errors
+        x_norm = max(0.0, min(1.0, index_tip[0]))
+        y_norm = max(0.0, min(1.0, index_tip[1]))
+        # Scale to screen dimensions with padding to avoid corners
+        padding = 10  # Avoid exact screen edges
+        x = x_norm * (screen_size.width - 2 * padding) + padding
+        y = y_norm * (screen_size.height - 2 * padding) + padding
+        # Clamp to screen bounds
+        x = max(padding, min(x, screen_size.width - padding))
+        y = max(padding, min(y, screen_size.height - padding))
+        try:
+            pyautogui.moveTo(x, y)
+            logging.info(f"Mouse moved to ({x:.2f}, {y:.2f}) for gesture {gesture}")
+        except pyautogui.FailSafeException:
+            logging.warning(f"Mouse move to ({x:.2f}, {y:.2f}) for gesture {gesture} triggered fail-safe; skipping")
+        return gesture
+    return prev_action
+
 
 def main():
-    """Main function for gesture recognition."""
     try:
         config = load_config()
-        recognition_config = config["recognition"]
         preprocess_config = config["preprocessing"]
+        recognition_config = config["recognition"]
         log_config = config["logging"]
-        gestures = config["data_collection"]["gestures"]
-        url = recognition_config["url"]
-        min_confidence = recognition_config["min_detection_confidence"]
-        confidence_threshold = recognition_config["confidence_threshold"]
-        sequence_length = preprocess_config["sequence_length"]
-        screen_size = recognition_config["screen_size"]
+        gestures_config = config["recognition"]["gesture_mappings"]
+        gestures = list(gestures_config.keys())
 
         # Setup logging
         setup_logging(log_config["log_dir"], log_config["log_level"])
 
-        # Initialize Mediapipe and model
-        hands = initialize_mediapipe(min_confidence)
-        model = tf.keras.models.load_model(config["training"]["model_save_path"])
-        logging.info("Model and Mediapipe initialized successfully.")
+        # Initialize MediaPipe
+        hands, mp_drawing = initialize_mediapipe(preprocess_config["min_detection_confidence"])
+        logging.info("MediaPipe initialized")
 
-        # Initialize webcam and pyautogui
+        # Load model with custom objects
+        model = tf.keras.models.load_model(
+            config["training"]["model_save_path"],
+            custom_objects={"SelfAttention": SelfAttention}
+        )
+        logging.info(f"Model loaded from {config['training']['model_save_path']}")
+
+        # Initialize webcam
         cap = cv2.VideoCapture(0)
         if not cap.isOpened():
-            logging.error(f"Failed to open video stream at {url}")
-            raise ValueError(f"Failed to open video stream at {url}")
-        pyautogui.FAILSAFE = True
-        sequence = deque(maxlen=sequence_length)
+            logging.error("Failed to open webcam")
+            raise RuntimeError("Failed to open webcam")
+        logging.info("Webcam initialized")
 
-        # Frame rate tracking
+        # Create resizable OpenCV window
+        cv2.namedWindow("Gesture Recognition", cv2.WINDOW_NORMAL)
+        # Set initial window size (e.g., 1280x720)
+        display_width, display_height = 1280, 720
+        cv2.resizeWindow("Gesture Recognition", display_width, display_height)
+
+        sequence = deque(maxlen=preprocess_config["sequence_length"])
+        prev_action = None
+        screen_size = pyautogui.size()
         start_time = time.time()
         frame_count = 0
-        fps = 0
 
-        logging.info("Starting gesture recognition...")
         while cap.isOpened():
             ret, frame = cap.read()
             if not ret:
-                logging.warning("Failed to capture frame")
-                continue
+                logging.warning("Failed to read frame")
+                break
+
+            # Resize frame for processing (as per config)
+            frame = cv2.resize(frame, (preprocess_config["image_size"][0], preprocess_config["image_size"][1]))
+            keypoints, results = process_keypoints(frame, hands, preprocess_config["image_size"])
+
+            if keypoints is not None:
+                sequence.append(keypoints)
+                if len(sequence) == preprocess_config["sequence_length"]:
+                    input_data = np.array([sequence])
+                    prediction = model.predict(input_data, verbose=0)[0]
+                    gesture_idx = np.argmax(prediction)
+                    confidence = prediction[gesture_idx]
+
+                    if confidence > recognition_config["confidence_threshold"]:
+                        gesture = gestures[gesture_idx]
+                        prev_action = execute_action(gesture, gestures_config, prev_action, screen_size, keypoints)
+                        logging.info(f"Detected gesture: {gesture}, Confidence: {confidence:.4f}")
+
+            # Resize frame for display (larger resolution)
+            display_frame = cv2.resize(frame, (display_width, display_height), interpolation=cv2.INTER_LINEAR)
+
+            # Display frame with annotations
+            if results.multi_hand_landmarks:
+                for hand_landmarks in results.multi_hand_landmarks:
+                    mp_drawing.draw_landmarks(display_frame, hand_landmarks, mp.solutions.hands.HAND_CONNECTIONS)
+            cv2.putText(display_frame, f"Gesture: {prev_action if prev_action else 'None'}", (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
 
             # Calculate FPS
             frame_count += 1
-            if frame_count % 10 == 0:
-                fps = 10 / (time.time() - start_time)
-                start_time = time.time()
+            elapsed_time = time.time() - start_time
+            fps = frame_count / elapsed_time if elapsed_time > 0 else 0
+            cv2.putText(display_frame, f"FPS: {fps:.2f}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
 
-            keypoints, landmarks = process_keypoints(frame, hands)
-            if keypoints is not None:
-                sequence.append(keypoints)
-                if len(sequence) == sequence_length:
-                    pred = model.predict(np.expand_dims(sequence, axis=0), verbose=0)
-                    confidence = np.max(pred)
-                    if confidence > confidence_threshold:
-                        gesture_idx = np.argmax(pred)
-                        gesture = gestures[gesture_idx]
-                        action = recognition_config["gesture_mappings"][gesture]["action"]
-                        params = recognition_config["gesture_mappings"][gesture]["params"]
-                        if action == "key_press":
-                            key = params["key"]
-                            if "+" in key:
-                                keys = key.split("+")
-                                pyautogui.hotkey(*keys)
-                            else:
-                                pyautogui.press(key)
-                            logging.info(f"Detected {gesture} with confidence {confidence:.2f}, executed {key}")
-                        elif action == "mouse_move" and landmarks:
-                            mouse_pos = get_mouse_position(landmarks, screen_size)
-                            if mouse_pos:
-                                pyautogui.moveTo(mouse_pos[0], mouse_pos[1], duration=0.1)
-                                logging.info(f"Detected {gesture} with confidence {confidence:.2f}, moved mouse to {mouse_pos}")
-                        cv2.putText(frame, f"Gesture: {gesture} ({confidence:.2f})", (10, 30),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
-            cv2.putText(frame, f"FPS: {fps:.1f}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
-            cv2.imshow("Gesture Recognition", frame)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                logging.info("User requested to quit.")
+            cv2.imshow("Gesture Recognition", display_frame)
+
+            if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
 
     except Exception as e:
-        logging.error(f"Gesture recognition failed: {str(e)}")
+        logging.error(f"Recognition failed: {str(e)}")
         raise
     finally:
-        cap.release()
+        # Cleanup
+        if 'cap' in locals() and cap.isOpened():
+            cap.release()
         cv2.destroyAllWindows()
-        hands.close()
-        logging.info("Gesture recognition stopped.")
+        if 'hands' in locals():
+            hands.close()
+        logging.info("Resources released")
 
 if __name__ == "__main__":
     main()

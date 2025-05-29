@@ -26,7 +26,7 @@
   "training": {
     "model_type": "lstm",
     "batch_size": 32,
-    "epochs": 50,
+    "epochs": 25,
     "validation_split": 0.2,
     "model_save_path": "models/lstm_gesture_model.keras",
     "learning_rate": 0.001

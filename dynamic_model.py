@@ -1,7 +1,7 @@
 import numpy as np
 import tensorflow as tf
 from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import LSTM, Dense, Dropout, Conv1D,MaxPooling1D, Bidirectional, Attention
+from tensorflow.keras.layers import LSTM, Dense, Dropout, Conv1D, MaxPooling1D, Bidirectional, BatchNormalization, Input
 from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint, ReduceLROnPlateau
 from sklearn.model_selection import train_test_split
 from tensorflow.keras.utils import to_categorical
@@ -10,7 +10,47 @@ import os
 import json
 import logging
 from datetime import datetime
-from tqdm import tqdm  # Use standard tqdm
+from tqdm import tqdm
+import keras
+
+# Custom Self-Attention Layer
+@keras.saving.register_keras_serializable()
+class SelfAttention(tf.keras.layers.Layer):
+    def __init__(self, units, **kwargs):
+        super(SelfAttention, self).__init__(**kwargs)
+        self.units = units
+        self.W = None
+        self.V = None
+
+    def build(self, input_shape):
+        # input_shape: (batch_size, sequence_length, features)
+        self.W = self.add_weight(
+            name='W',
+            shape=(input_shape[-1], self.units),
+            initializer='glorot_uniform',
+            trainable=True
+        )
+        self.V = self.add_weight(
+            name='V',
+            shape=(self.units, 1),
+            initializer='glorot_uniform',
+            trainable=True
+        )
+        super(SelfAttention, self).build(input_shape)
+
+    def call(self, inputs):
+        # inputs: (batch_size, sequence_length, features)
+        score = tf.keras.activations.tanh(tf.matmul(inputs, self.W))  # (batch_size, sequence_length, units)
+        score = tf.matmul(score, self.V)  # (batch_size, sequence_length, 1)
+        attention_weights = tf.nn.softmax(score, axis=1)  # (batch_size, sequence_length, 1)
+        context_vector = attention_weights * inputs  # (batch_size, sequence_length, features)
+        return context_vector  # Keep temporal dimension
+
+    def get_config(self):
+        config = super(SelfAttention, self).get_config()
+        config.update({"units": self.units})
+        return config
+
 
 # Setup logging
 def setup_logging(log_dir, log_level):
@@ -19,25 +59,40 @@ def setup_logging(log_dir, log_level):
     log_file = os.path.join(log_dir, f"train_model_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log")
     logging.basicConfig(
         filename=log_file,
-        level=getattr(logging, log_level.upper(), logging.INFO),  # Ensure valid log level
+        level=getattr(logging, log_level.upper(), logging.INFO),
         format="%(asctime)s - %(levelname)s - %(message)s"
     )
     logging.info(f"Logging initialized at {log_file}")
+    return log_file
 
 def load_config(config_path="config.json"):
     """Load configuration from JSON file."""
     try:
         with open(config_path, "r") as f:
-            return json.load(f)
+            config = json.load(f)
+        # Validate config
+        if not config.get("preprocessing", {}).get("sequence_length", 0) > 0:
+            raise ValueError("Sequence length must be positive")
+        if not config.get("data_collection", {}).get("gestures"):
+            raise ValueError("No gestures defined in config")
+        return config
     except FileNotFoundError:
         logging.error(f"Config file {config_path} not found.")
         raise
     except json.JSONDecodeError:
         logging.error(f"Invalid JSON format in {config_path}.")
         raise
+    except ValueError as e:
+        logging.error(f"Config validation error: {str(e)}")
+        raise
 
-def create_sequences(keypoint_dir, sequence_length, gestures):
-    """Create sequences of keypoints for training."""
+def augment_keypoints(keypoints, noise_scale=0.01):
+    """Apply random noise to keypoints for data augmentation."""
+    noise = np.random.normal(0, noise_scale, keypoints.shape)
+    return keypoints + noise
+
+def create_sequences(keypoint_dir, sequence_length, gestures, min_frames=20):
+    """Create sequences of keypoints for training from samples with at least min_frames."""
     sequences = []
     labels = []
     for gesture_idx, gesture in enumerate(gestures):
@@ -52,31 +107,45 @@ def create_sequences(keypoint_dir, sequence_length, gestures):
         for sample_dir in tqdm(sample_dirs, desc=f"Loading {gesture}", unit="sample"):
             sample_path = os.path.join(gesture_dir, sample_dir)
             keypoint_files = sorted([f for f in os.listdir(sample_path) if f.endswith(".npy")])
-            if len(keypoint_files) < sequence_length:
-                logging.warning(f"Sample {sample_path} has insufficient keypoints ({len(keypoint_files)}). Skipping.")
+            if len(keypoint_files) < min_frames:
+                logging.warning(f"Sample {sample_path} has {len(keypoint_files)} keypoints, less than {min_frames}. Skipping.")
                 continue
             try:
-                seq = [np.load(os.path.join(sample_path, keypoint_files[i])) for i in range(sequence_length)]
-                sequences.append(np.array(seq))
-                labels.append(gesture_idx)
+                # Load all keypoints for the sample
+                keypoints = [np.load(os.path.join(sample_path, f)) for f in keypoint_files]
+                # Create sliding window sequences
+                for i in range(0, len(keypoint_files) - sequence_length + 1):
+                    seq = keypoints[i:i + sequence_length]
+                    # Apply augmentation
+                    seq = augment_keypoints(np.array(seq), noise_scale=0.01)
+                    sequences.append(seq)
+                    labels.append(gesture_idx)
             except Exception as e:
-                logging.error(f"Error loading keypoints in {sample_path}: {e}")
+                logging.error(f"Error loading keypoints in {sample_path}: {str(e)}")
                 continue
     if not sequences:
         logging.error("No valid sequences found. Exiting.")
         raise ValueError("No valid sequences found.")
+    logging.info(f"Created {len(sequences)} sequences across {len(set(labels))} gestures")
     return np.array(sequences), np.array(labels)
 
 def build_model(sequence_length, num_features, num_classes):
+    """Build a hybrid CNN-LSTM model with self-attention."""
+    if sequence_length < 1 or num_features < 1 or num_classes < 1:
+        raise ValueError("Invalid model parameters: sequence_length, num_features, and num_classes must be positive")
+    
     model = Sequential([
-        Conv1D(64, kernel_size=3, activation="relu", input_shape=(sequence_length, num_features)),
+        Input(shape=(sequence_length, num_features)),
+        Conv1D(64, kernel_size=3, activation="relu"),
+        BatchNormalization(),
         MaxPooling1D(pool_size=2),
-        Bidirectional(LSTM(128, return_sequences=True)),
+        Bidirectional(LSTM(64, return_sequences=True)),
         Dropout(0.3),
-        Attention(),
-        LSTM(64),
+        SelfAttention(units=64),
+        LSTM(32),
         Dropout(0.3),
-        Dense(64, activation="relu"),
+        Dense(32, activation="relu"),
+        BatchNormalization(),
         Dense(num_classes, activation="softmax")
     ])
     model.compile(
@@ -84,6 +153,10 @@ def build_model(sequence_length, num_features, num_classes):
         loss="categorical_crossentropy",
         metrics=["accuracy"]
     )
+    # Log model summary
+    model_summary = []
+    model.summary(print_fn=lambda x: model_summary.append(x))
+    logging.info("\nModel Summary:\n" + "\n".join(model_summary))
     return model
 
 def save_metrics(history, test_metrics, output_dir, gestures):
@@ -106,16 +179,16 @@ def main():
         preprocess_config = config["preprocessing"]
         train_config = config["training"]
         log_config = config["logging"]
-        gestures = config["data_collection"]["gestures"]
+        gestures = list(config["data_collection"]["gestures"].keys())
         sequence_length = preprocess_config["sequence_length"]
         keypoint_dir = preprocess_config["processed_dataset_dir"]
 
         # Setup logging
-        setup_logging(log_config["log_dir"], log_config["log_level"])
+        log_file = setup_logging(log_config["log_dir"], log_config["log_level"])
 
         # Create sequences
         logging.info("Creating sequences...")
-        X, y = create_sequences(keypoint_dir, sequence_length, gestures)
+        X, y = create_sequences(keypoint_dir, sequence_length, gestures, min_frames=20)
         y = to_categorical(y, num_classes=len(gestures))
 
         # Split data
@@ -167,7 +240,7 @@ def main():
                 logging.info(f"Epoch {epoch+1}: F1 Score = {f1:.4f}, Precision = {precision:.4f}, Recall = {recall:.4f}")
 
             def on_train_end(self, logs=None):
-                self.model.f1_scores = self.f1_scores  # Store for later use
+                self.model.f1_scores = self.f1_scores
 
         callbacks.append(ProgressAndMetrics())
 
@@ -179,7 +252,7 @@ def main():
             epochs=train_config["epochs"],
             batch_size=train_config["batch_size"],
             callbacks=callbacks,
-            verbose=0  # Silent mode since tqdm handles progress
+            verbose=0
         )
 
         # Evaluate on test set
@@ -195,7 +268,7 @@ def main():
         }
 
         # Save metrics and model
-        history.history["val_f1"] = history.model.f1_scores  # Add F1 scores to history
+        history.history["val_f1"] = history.model.f1_scores
         save_metrics(history, test_metrics, "metrics", gestures)
         model.save(train_config["model_save_path"])
         logging.info(f"Saved final model to {train_config['model_save_path']}")
@@ -204,7 +277,7 @@ def main():
                      f"Validation F1: {history.history['val_f1'][-1]:.4f}")
 
     except Exception as e:
-        logging.error(f"Training failed: {e}")
+        logging.error(f"Training failed: {str(e)}")
         raise
 
 if __name__ == "__main__":
