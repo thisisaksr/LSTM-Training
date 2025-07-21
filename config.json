@@ -12,6 +12,7 @@
       "swipe_right": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
       "wave": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
       "pinch_in": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "pinch_out": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
       "swipe_up": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
       "swipe_down": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
       "two_finger_point": {"sequence_length": 1, "gesture_type": "static", "video_duration_seconds": 0.5},
@@ -34,7 +35,7 @@
   },
   "recognition": {
     "camera_index": 0,
-    "url": "http://192.168.1.64:8080/video",
+    "url": "http://192.168.1.72:8080/video",
     "min_detection_confidence": 0.5,
     "confidence_threshold": 0.8,
     "gesture_mappings": {
@@ -56,6 +57,11 @@
       "pinch_in": {
         "action": "mouse_click",
         "params": {"button": "left"},
+        "confidence_threshold": 0.8
+      },
+      "pinch_out": {
+        "action": "key_press",
+        "params": {"key": "ctrl+="},
         "confidence_threshold": 0.8
       },
       "swipe_up": {
