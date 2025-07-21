@@ -4,9 +4,8 @@
   "wave": " Play/pause or mute.",
   "pinch_in": " Zoom out or decrease volume.",
   "pinch_out": " Zoom in or increase volume.",
-  "circular": " Scroll up/down.",
+  "swipe_up": " Scroll up.",
+  "swipe_down": " Scroll down.",
   "two_finger_point": " Move cursor or select.",
-  "two_finger_first": " left click.",
-  "two_finger_second": " right click.",
   "fist": " Close window or cancel."
 }

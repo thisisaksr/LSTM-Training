@@ -1,20 +1,21 @@
 {
   "data_collection": {
     "num_samples_per_gesture": 1000,
-    "frames_per_sample": 30,
-    "num_images_per_gesture": 30,
-    "camera_index": 0,
-    "url": "http://192.168.1.64:8080/video",
     "fps": 30,
     "resolution": [640, 480],
+    "camera_index": 0,
+    "url": "http://192.168.1.71:8080/video",
     "dataset_dir": "dynamic_dataset",
     "machine_id": "machine_01",
     "gestures": {
-      "swipe_left": { "sequence_length": 10 },
-      "swipe_right": { "sequence_length": 10 },
-      "wave": { "sequence_length": 10 },
-      "pinch": { "sequence_length": 10 },
-      "two_finger_point": { "sequence_length": 5 }
+      "swipe_left": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "swipe_right": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "wave": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "pinch_in": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "swipe_up": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "swipe_down": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
+      "two_finger_point": {"sequence_length": 1, "gesture_type": "static", "video_duration_seconds": 0.5},
+      "fist": {"sequence_length": 1, "gesture_type": "static", "video_duration_seconds": 0.5}
     }
   },
   "preprocessing": {
@@ -39,28 +40,47 @@
     "gesture_mappings": {
       "swipe_left": {
         "action": "key_press",
-        "params": { "key": "alt+left" },
+        "params": {"key": "alt+left"},
         "confidence_threshold": 0.8
       },
       "swipe_right": {
         "action": "key_press",
-        "params": { "key": "alt+right" },
+        "params": {"key": "alt+right"},
         "confidence_threshold": 0.8
       },
       "wave": {
         "action": "key_press",
-        "params": { "key": "alt+tab" },
+        "params": {"key": "alt+tab"},
         "confidence_threshold": 0.8
       },
-      "pinch": {
+      "pinch_in": {
         "action": "mouse_click",
-        "params": { "button": "left" },
+        "params": {"button": "left"},
         "confidence_threshold": 0.8
+      },
+      "swipe_up": {
+        "action": "scroll",
+        "params": {"button": "up"},
+        "confidence_threshold": 0.8,
+        "scroll_sensitivity": 2.0,
+        "scroll_threshold": 5
+      },
+      "swipe_down": {
+        "action": "scroll",
+        "params": {"button": "down"},
+        "confidence_threshold": 0.8,
+        "scroll_sensitivity": 2.0,
+        "scroll_threshold": 5
       },
       "two_finger_point": {
         "action": "mouse_move",
         "params": {},
         "confidence_threshold": 0.6
+      },
+      "fist": {
+        "action": "key_press",
+        "params": {"key": "alt+f4"},
+        "confidence_threshold": 0.8
       }
     }
   },
