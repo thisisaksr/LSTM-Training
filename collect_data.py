@@ -2,13 +2,12 @@ import cv2
 import os
 import json
 import logging
+import numpy as np
 from datetime import datetime
-import uuid
 from tqdm import tqdm
 import mediapipe as mp
 import time
 
-# Setup logging
 def setup_logging(log_dir, log_level):
     """Configure logging with timestamped log file."""
     os.makedirs(log_dir, exist_ok=True)
@@ -19,8 +18,8 @@ def setup_logging(log_dir, log_level):
         format='%(asctime)s - %(levelname)s - %(message)s'
     )
     logging.info(f"Logging initialized at {log_file}")
+    return log_file
 
-# Generate unique filename to prevent overwriting
 def get_unique_filename(directory, base_name, extension=".mp4"):
     """Generate a unique filename by appending an index."""
     index = 0
@@ -28,7 +27,6 @@ def get_unique_filename(directory, base_name, extension=".mp4"):
         index += 1
     return os.path.join(directory, f"{base_name}_{index:03d}{extension}")
 
-# Initialize MediaPipe for hand detection
 def initialize_mediapipe(min_confidence=0.5):
     """Initialize MediaPipe Hands module."""
     mp_hands = mp.solutions.hands
@@ -38,10 +36,8 @@ def initialize_mediapipe(min_confidence=0.5):
         min_detection_confidence=min_confidence,
         min_tracking_confidence=0.5
     )
-    mp_drawing = mp.solutions.drawing_utils
-    return hands, mp_drawing
+    return hands
 
-# Load config and gesture info
 def load_config_and_gestures(config_path="config.json", gesture_info_path="gesture_info.json"):
     """Load configuration and gesture descriptions."""
     try:
@@ -87,7 +83,7 @@ def main():
         logging.info(f"Starting video data collection in directory: {dataset_base_dir} on machine: {machine_id}")
 
         # Initialize MediaPipe
-        hands, mp_drawing = initialize_mediapipe(config['preprocessing']['min_detection_confidence'])
+        hands = initialize_mediapipe(config['preprocessing']['min_detection_confidence'])
         logging.info("MediaPipe initialized for hand detection")
 
         # Create base gesture directories
@@ -100,12 +96,19 @@ def main():
             logging.error(f"Failed to open webcam: URL={camera_url}, Index={camera_index}")
             print(f"Error: Could not open webcam (URL={camera_url}, Index={camera_index})")
             raise RuntimeError("Failed to open webcam")
-        logging.info("Webcam initialized")
+        logging.info(f"Webcam initialized using {'URL: ' + camera_url if camera_url else 'Index: ' + str(camera_index)}")
 
-        # Set camera resolution and fps
+        # Set and validate camera resolution and fps
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, resolution[0])
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, resolution[1])
         cap.set(cv2.CAP_PROP_FPS, fps)
+        actual_width = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+        actual_height = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        actual_fps = cap.get(cv2.CAP_PROP_FPS)
+        if actual_width != resolution[0] or actual_height != resolution[1]:
+            logging.warning(f"Failed to set resolution to {resolution}. Got {actual_width}x{actual_height}")
+        if abs(actual_fps - fps) > 1:
+            logging.warning(f"Failed to set FPS to {fps}. Got {actual_fps}")
 
         # Create resizable OpenCV window
         cv2.namedWindow("Data Collection", cv2.WINDOW_NORMAL)
@@ -114,9 +117,9 @@ def main():
         for gesture in tqdm(gestures, desc="Gestures", unit="gesture"):
             gesture_dir = os.path.join(dataset_base_dir, gesture)
             gesture_description = gesture_info.get(gesture, "No description available")
-            # Calculate video duration based on sequence_length (frames) / fps, with a minimum
-            sequence_length = data_config['gestures'][gesture].get('sequence_length', config['preprocessing']['sequence_length'])
-            video_duration = max(1.5, sequence_length / fps)  # At least 2 seconds to ensure enough frames
+            is_static = data_config['gestures'][gesture]['gesture_type'] == 'static'
+            video_duration = 0.1 if is_static else data_config['gestures'][gesture]['video_duration_seconds']
+            confidence_threshold = config['recognition']['gesture_mappings'][gesture]['confidence_threshold']
             print(f"\nCollecting video samples for gesture: {gesture} ({gesture_description}), duration: {video_duration:.2f}s")
 
             for sample_idx in tqdm(range(num_samples), desc=f"Samples for {gesture}", unit="sample"):
@@ -140,12 +143,8 @@ def main():
                     frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                     results = hands.process(frame_rgb)
 
-                    # Draw hand landmarks if detected
+                    # Validate hand presence for logging, but don't draw landmarks
                     if results.multi_hand_landmarks:
-                        for hand_landmarks in results.multi_hand_landmarks:
-                            mp_drawing.draw_landmarks(
-                                display_frame, hand_landmarks, mp.solutions.hands.HAND_CONNECTIONS
-                            )
                         cv2.putText(
                             display_frame, "Hand detected", (10, 60),
                             cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2
@@ -167,7 +166,7 @@ def main():
                     )
 
                     cv2.imshow('Data Collection', display_frame)
-                    key = cv2.waitKey(1) & 0xFF
+                    key = cv2.waitKey(10) & 0xFF  # Increased wait time for better key detection
                     if key == ord('p'):
                         preview_mode = True
                         print("Preview mode: Practice your gesture. Press 's' to start recording, 'q' to skip.")
@@ -181,9 +180,12 @@ def main():
                     break  # Move to next gesture
 
                 # Initialize video writer
-                fourcc = cv2.VideoWriter_fourcc(*'mp4v')  # Use mp4v codec for MP4
+                fourcc = cv2.VideoWriter_fourcc(*'mp4v')
                 out = cv2.VideoWriter(video_path, fourcc, fps, (resolution[0], resolution[1]))
-                logging.info(f"Started recording video: {video_path}")
+                if not out.isOpened():
+                    logging.error(f"Failed to initialize video writer for {video_path}")
+                    print(f"Error: Failed to initialize video writer for {video_path}")
+                    raise RuntimeError("Video writer initialization failed")
 
                 # Capture video
                 start_time = time.time()
@@ -196,15 +198,11 @@ def main():
                         print("Warning: Failed to capture frame, continuing...")
                         continue
 
-                    # Check for hand presence
+                    # Check for hand presence for validation, but don't draw landmarks
                     frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                     results = hands.process(frame_rgb)
                     if results.multi_hand_landmarks:
                         valid_frames += 1
-                        for hand_landmarks in results.multi_hand_landmarks:
-                            mp_drawing.draw_landmarks(
-                                frame, hand_landmarks, mp.solutions.hands.HAND_CONNECTIONS
-                            )
 
                     # Write frame to video
                     out.write(frame)
@@ -222,15 +220,15 @@ def main():
                     )
                     cv2.imshow('Data Collection', display_frame)
 
-                    key = cv2.waitKey(1) & 0xFF
+                    key = cv2.waitKey(10) & 0xFF
                     if key == ord('q'):
                         print(f"\nStopped recording for {gesture}. Retry sample (r), move to next sample (n), or exit (e)?")
-                        response = input().strip().lower()
-                        out.release()  # Ensure video writer is closed
+                        response = input("Enter r/n/e: ").strip().lower()
+                        out.release()
                         if response == 'r':
                             logging.info(f"User chose to retry sample {sample_idx + 1} for {gesture}")
                             os.remove(video_path)
-                            sample_idx -= 1  # Retry this sample
+                            sample_idx -= 1
                             break
                         elif response == 'n':
                             logging.info(f"User chose to move to next sample from {gesture}, sample {sample_idx + 1}")
@@ -241,20 +239,23 @@ def main():
                             raise SystemExit
 
                 # Validate video quality
-                out.release()  # Close video writer
-                if total_frames == 0 or (valid_frames / total_frames) < 0.5:
+                out.release()
+                min_valid_frames = 1 if is_static else int(total_frames * 0.5)
+                if total_frames == 0 or valid_frames < min_valid_frames:
                     print(f"Warning: Low hand detection rate ({valid_frames}/{total_frames}) for sample {sample_idx + 1} of {gesture}.")
                     print("Retry sample (r), keep sample (k), or skip to next gesture (s)?")
-                    response = input().strip().lower()
+                    response = input("Enter r/k/s: ").strip().lower()
                     if response == 'r':
                         logging.warning(f"Retrying sample {sample_idx + 1} for {gesture} due to low hand detection rate")
                         os.remove(video_path)
-                        sample_idx -= 1  # Retry this sample
+                        sample_idx -= 1
                         continue
                     elif response == 's':
                         logging.info(f"User skipped to next gesture from {gesture}")
                         os.remove(video_path)
                         break
+                    elif response != 'k':
+                        logging.warning(f"Invalid input '{response}', keeping sample {sample_idx + 1} for {gesture}")
 
                 print(f"Collected video with {total_frames} frames ({valid_frames} valid) for sample {sample_idx + 1} of {gesture}")
                 logging.info(f"Saved video: {video_path} with {valid_frames}/{total_frames} valid frames")
@@ -268,8 +269,6 @@ def main():
     finally:
         if 'cap' in locals() and cap.isOpened():
             cap.release()
-        if 'out' in locals() and out.isOpened():
-            out.release()
         cv2.destroyAllWindows()
         if 'hands' in locals():
             hands.close()

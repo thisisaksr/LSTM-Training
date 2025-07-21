@@ -1,7 +1,7 @@
 venv
 checkpoints
 logs
-metrics*
+metric*
 models
 plots*
 *_dataset*

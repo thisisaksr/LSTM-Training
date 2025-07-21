@@ -1,10 +1,9 @@
 {
   "data_collection": {
-    "num_samples_per_gesture": 1000,
+    "num_samples_per_gesture": 200,
     "fps": 30,
     "resolution": [640, 480],
-    "camera_index": 0,
-    "url": "http://192.168.1.71:8080/video",
+    "camera_index": 1,
     "dataset_dir": "dynamic_dataset",
     "machine_id": "machine_01",
     "gestures": {
@@ -28,14 +27,14 @@
   "training": {
     "model_type": "lstm",
     "batch_size": 32,
-    "epochs": 25,
+    "epochs": 50,
     "validation_split": 0.2,
+    "metric_save_path": "metric/",
     "model_save_path": "models/lstm_gesture_model.keras",
     "learning_rate": 0.001
   },
   "recognition": {
-    "camera_index": 0,
-    "url": "http://192.168.1.72:8080/video",
+    "camera_index": 1,
     "min_detection_confidence": 0.5,
     "confidence_threshold": 0.8,
     "gesture_mappings": {
