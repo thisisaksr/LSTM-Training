@@ -7,15 +7,61 @@
     "dataset_dir": "dynamic_dataset",
     "machine_id": "machine_01",
     "gestures": {
-      "swipe_left": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "swipe_right": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "wave": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "pinch_in": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "pinch_out": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "swipe_up": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "swipe_down": {"sequence_length": 10, "gesture_type": "dynamic", "video_duration_seconds": 2.0},
-      "two_finger_point": {"sequence_length": 1, "gesture_type": "static", "video_duration_seconds": 0.5},
-      "fist": {"sequence_length": 1, "gesture_type": "static", "video_duration_seconds": 0.5}
+      "swipe_left": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "swipe_right": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "wave": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "pinch_in": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "pinch_out": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "swipe_up": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "swipe_down": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
+      },
+      "two_finger_point": {
+        "sequence_length": 1,
+        "gesture_type": "static",
+        "video_duration_seconds": 0.5
+      },
+      "two_finger_index": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 1
+      },
+      "two_finger_middle": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 1
+      },
+      "fist": {
+        "sequence_length": 1,
+        "gesture_type": "static",
+        "video_duration_seconds": 0.5
+      }
     }
   },
   "preprocessing": {
@@ -40,39 +86,39 @@
     "gesture_mappings": {
       "swipe_left": {
         "action": "key_press",
-        "params": {"key": "alt+left"},
+        "params": { "key": "alt+left" },
         "confidence_threshold": 0.8
       },
       "swipe_right": {
         "action": "key_press",
-        "params": {"key": "alt+right"},
+        "params": { "key": "alt+right" },
         "confidence_threshold": 0.8
       },
       "wave": {
         "action": "key_press",
-        "params": {"key": "alt+tab"},
+        "params": { "key": "alt+tab" },
         "confidence_threshold": 0.8
       },
       "pinch_in": {
-        "action": "mouse_click",
-        "params": {"button": "left"},
+        "action": "key_press",
+        "params": { "key": "ctrl+-" },
         "confidence_threshold": 0.8
       },
       "pinch_out": {
         "action": "key_press",
-        "params": {"key": "ctrl+="},
+        "params": { "key": "ctrl+=" },
         "confidence_threshold": 0.8
       },
       "swipe_up": {
         "action": "scroll",
-        "params": {"button": "up"},
+        "params": { "button": "up" },
         "confidence_threshold": 0.8,
         "scroll_sensitivity": 2.0,
         "scroll_threshold": 5
       },
       "swipe_down": {
         "action": "scroll",
-        "params": {"button": "down"},
+        "params": { "button": "down" },
         "confidence_threshold": 0.8,
         "scroll_sensitivity": 2.0,
         "scroll_threshold": 5
@@ -82,9 +128,20 @@
         "params": {},
         "confidence_threshold": 0.6
       },
+      "two_finger_index": {
+        "action": "mouse_click",
+        "params": { "button": "left" },
+        "confidence_threshold": 0.8
+      },
+      "two_finger_middle": {
+        "action": "mouse_click",
+        "params": { "button": "right" },
+        "confidence_threshold": 0.8
+      },
+
       "fist": {
         "action": "key_press",
-        "params": {"key": "alt+f4"},
+        "params": { "key": "alt+f4" },
         "confidence_threshold": 0.8
       }
     }

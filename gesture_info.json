@@ -7,5 +7,7 @@
   "swipe_up": " Scroll up.",
   "swipe_down": " Scroll down.",
   "two_finger_point": " Move cursor or select.",
-  "fist": " Close window or cancel."
+  "fist": " Close window or cancel.",
+  "two_finger_index": "Mouse left click",
+  "two_finger_middle": "Mouse right click"
 }
