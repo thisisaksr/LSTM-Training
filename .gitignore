@@ -1,8 +1,8 @@
-venv
+*env
 checkpoints
 logs
 metric*
-models
+model*
 plots*
 *_dataset*
 *.zip

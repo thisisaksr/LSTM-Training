@@ -3,7 +3,7 @@ import tensorflow as tf
 import cv2
 import mediapipe as mp
 from collections import deque
-import pyautogui
+# import pyautogui
 import logging
 import json
 import os
@@ -23,7 +23,7 @@ class GestureRecognizer:
         self.sequence = deque(maxlen=self.config["preprocessing"]["sequence_length"])
         self.prediction_history = deque(maxlen=5)  # For smoothing predictions
         self.prev_action = None
-        self.screen_size = pyautogui.size()
+        # self.screen_size = pyautogui.size()
         self.mouse_history = deque(maxlen=10)
         self.last_mouse_position = None
         self.last_y_position = None  # Track last y-position for scrolling
@@ -151,77 +151,77 @@ class GestureRecognizer:
         scroll_sensitivity = action_config.get("scroll_sensitivity", 2.0)
         scroll_threshold = action_config.get("scroll_threshold", 5)
 
-        if action_type == "key_press" and self.prev_action != gesture:
-            try:
-                pyautogui.hotkey(*params["key"].split("+"))
-                logging.info(f"Executed key press: {params['key']} for gesture {gesture}")
-                self.last_y_position = None
-                return gesture
-            except pyautogui.FailSafeException:
-                logging.warning(f"Key press {params['key']} for gesture {gesture} triggered fail-safe")
-                self.last_y_position = None
-                return self.prev_action
+        # if action_type == "key_press" and self.prev_action != gesture:
+        #     try:
+        #         pyautogui.hotkey(*params["key"].split("+"))
+        #         logging.info(f"Executed key press: {params['key']} for gesture {gesture}")
+        #         self.last_y_position = None
+        #         return gesture
+        #     except pyautogui.FailSafeException:
+        #         logging.warning(f"Key press {params['key']} for gesture {gesture} triggered fail-safe")
+        #         self.last_y_position = None
+        #         return self.prev_action
 
-        elif action_type == "scroll" and results.multi_hand_landmarks:
-            if y_position is not None:
-                if self.last_y_position is not None:
-                    delta_y = (self.last_y_position - y_position) * self.screen_size.height
-                    scroll_factor = 1 if gesture == "swipe_up" else -1
-                    scroll_amount = int(delta_y * scroll_sensitivity * scroll_factor)
-                    if abs(scroll_amount) > scroll_threshold:
-                        try:
-                            pyautogui.scroll(scroll_amount)
-                            logging.info(f"Executed scroll: amount={scroll_amount} for gesture {gesture}")
-                        except pyautogui.FailSafeException:
-                            logging.warning(f"Scroll for gesture {gesture} triggered fail-safe")
-                self.last_y_position = y_position
-                return gesture
-            return self.prev_action
+        # elif action_type == "scroll" and results.multi_hand_landmarks:
+        #     if y_position is not None:
+        #         if self.last_y_position is not None:
+        #             delta_y = (self.last_y_position - y_position) * self.screen_size.height
+        #             scroll_factor = 1 if gesture == "swipe_up" else -1
+        #             scroll_amount = int(delta_y * scroll_sensitivity * scroll_factor)
+        #             if abs(scroll_amount) > scroll_threshold:
+        #                 try:
+        #                     pyautogui.scroll(scroll_amount)
+        #                     logging.info(f"Executed scroll: amount={scroll_amount} for gesture {gesture}")
+        #                 except pyautogui.FailSafeException:
+        #                     logging.warning(f"Scroll for gesture {gesture} triggered fail-safe")
+        #         self.last_y_position = y_position
+        #         return gesture
+        #     return self.prev_action
 
-        elif action_type == "mouse_move" and results.multi_hand_landmarks:
-            for hand_landmarks in results.multi_hand_landmarks:
-                index_tip = [hand_landmarks.landmark[8].x, hand_landmarks.landmark[8].y]
-                x_norm = max(0.0, min(1.0, 1.0 - index_tip[0]))
-                y_norm = max(0.0, min(1.0, index_tip[1]))
-                x = x_norm * self.screen_size.width
-                y = y_norm * self.screen_size.height
-                x = max(0, min(x, self.screen_size.width))
-                y = max(0, min(y, self.screen_size.height))
-                self.mouse_history.append((x, y))
-                avg_x = sum(pos[0] for pos in self.mouse_history) / len(self.mouse_history)
-                avg_y = sum(pos[1] for pos in self.mouse_history) / len(self.mouse_history)
-                try:
-                    pyautogui.moveTo(avg_x, avg_y)
-                    self.last_mouse_position = (avg_x, avg_y)
-                    logging.info(f"Mouse moved to ({avg_x:.2f}, {avg_y:.2f}) for gesture {gesture}")
-                    self.last_y_position = None
-                    return gesture
-                except pyautogui.FailSafeException:
-                    logging.warning(f"Mouse move to ({avg_x:.2f}, {avg_y:.2f}) for gesture {gesture} triggered fail-safe")
-                    self.last_y_position = None
-                    return self.prev_action
+        # elif action_type == "mouse_move" and results.multi_hand_landmarks:
+        #     for hand_landmarks in results.multi_hand_landmarks:
+        #         index_tip = [hand_landmarks.landmark[8].x, hand_landmarks.landmark[8].y]
+        #         x_norm = max(0.0, min(1.0, 1.0 - index_tip[0]))
+        #         y_norm = max(0.0, min(1.0, index_tip[1]))
+        #         x = x_norm * self.screen_size.width
+        #         y = y_norm * self.screen_size.height
+        #         x = max(0, min(x, self.screen_size.width))
+        #         y = max(0, min(y, self.screen_size.height))
+        #         self.mouse_history.append((x, y))
+        #         avg_x = sum(pos[0] for pos in self.mouse_history) / len(self.mouse_history)
+        #         avg_y = sum(pos[1] for pos in self.mouse_history) / len(self.mouse_history)
+        #         try:
+        #             pyautogui.moveTo(avg_x, avg_y)
+        #             self.last_mouse_position = (avg_x, avg_y)
+        #             logging.info(f"Mouse moved to ({avg_x:.2f}, {avg_y:.2f}) for gesture {gesture}")
+        #             self.last_y_position = None
+        #             return gesture
+        #         except pyautogui.FailSafeException:
+        #             logging.warning(f"Mouse move to ({avg_x:.2f}, {avg_y:.2f}) for gesture {gesture} triggered fail-safe")
+        #             self.last_y_position = None
+        #             return self.prev_action
 
-        elif action_type == "mouse_click" and results.multi_hand_landmarks and self.prev_action != gesture:
-            for hand_landmarks in results.multi_hand_landmarks:
-                index_tip = [hand_landmarks.landmark[8].x, hand_landmarks.landmark[8].y]
-                x_norm = max(0.0, min(1.0, 1.0 - index_tip[0]))
-                y_norm = max(0.0, min(1.0, index_tip[1]))
-                x = x_norm * self.screen_size.width
-                y = y_norm * self.screen_size.height
-                x = max(0, min(x, self.screen_size.width))
-                y = max(0, min(y, self.screen_size.height))
-                try:
-                    pyautogui.moveTo(x, y)
-                    pyautogui.click(button=params.get("button", "left"))
-                    self.last_mouse_position = (x, y)
-                    logging.info(f"Executed mouse click: {params.get('button', 'left')} at ({x:.2f}, {y:.2f}) for gesture {gesture}")
-                    self.last_y_position = None
-                    return gesture
-                except pyautogui.FailSafeException:
-                    logging.warning(f"Mouse click at ({x:.2f}, {y:.2f}) for gesture {gesture} triggered fail-safe")
-                    self.last_y_position = None
-                    return self.prev_action
-        return self.prev_action
+        # elif action_type == "mouse_click" and results.multi_hand_landmarks and self.prev_action != gesture:
+        #     for hand_landmarks in results.multi_hand_landmarks:
+        #         index_tip = [hand_landmarks.landmark[8].x, hand_landmarks.landmark[8].y]
+        #         x_norm = max(0.0, min(1.0, 1.0 - index_tip[0]))
+        #         y_norm = max(0.0, min(1.0, index_tip[1]))
+        #         x = x_norm * self.screen_size.width
+        #         y = y_norm * self.screen_size.height
+        #         x = max(0, min(x, self.screen_size.width))
+        #         y = max(0, min(y, self.screen_size.height))
+        #         try:
+        #             pyautogui.moveTo(x, y)
+        #             pyautogui.click(button=params.get("button", "left"))
+        #             self.last_mouse_position = (x, y)
+        #             logging.info(f"Executed mouse click: {params.get('button', 'left')} at ({x:.2f}, {y:.2f}) for gesture {gesture}")
+        #             self.last_y_position = None
+        #             return gesture
+        #         except pyautogui.FailSafeException:
+        #             logging.warning(f"Mouse click at ({x:.2f}, {y:.2f}) for gesture {gesture} triggered fail-safe")
+        #             self.last_y_position = None
+        #             return self.prev_action
+        # return self.prev_action
 
     def run(self):
         """Main loop for gesture recognition."""

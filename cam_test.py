@@ -1,7 +1,7 @@
 import cv2
 
 # Try index 0, 1, 2... until you find the correct one
-cap = cv2.VideoCapture(1)  # Replace 1 with 0, 2, etc., if needed
+cap = cv2.VideoCapture(0)  # Replace 1 with 0, 2, etc., if needed
 
 while True:
     ret, frame = cap.read()

@@ -1,16 +1,17 @@
+import os
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
+os.environ["ABSL_LOGGING_LEVEL"] = "ERROR"
 import cv2
 import mediapipe as mp
 import numpy as np
-import os
 import json
 import logging
 from tqdm import tqdm
 
-# Setup logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 def load_config(config_path="config.json"):
-    """Load configuration from JSON file."""
     try:
         with open(config_path, "r") as f:
             return json.load(f)
@@ -22,17 +23,15 @@ def load_config(config_path="config.json"):
         raise
 
 def initialize_mediapipe(min_confidence):
-    """Initialize Mediapipe Hands with specified confidence."""
     mp_hands = mp.solutions.hands
     return mp_hands.Hands(
-        static_image_mode=False,  # Use video mode for temporal consistency
+        static_image_mode=False,
         max_num_hands=1,
         min_detection_confidence=min_confidence,
         min_tracking_confidence=0.5
     )
 
 def extract_keypoints_from_frame(frame, hands):
-    """Extract and normalize hand keypoints from a single frame."""
     try:
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = hands.process(frame_rgb)
@@ -40,24 +39,21 @@ def extract_keypoints_from_frame(frame, hands):
             landmarks = results.multi_hand_landmarks[0].landmark
             keypoints = np.array([[lm.x, lm.y, lm.z] for lm in landmarks])
             wrist = keypoints[0]
-            keypoints = keypoints - wrist  # Normalize relative to wrist
-            return keypoints.flatten()  # Shape: (63,)
+            keypoints = keypoints - wrist
+            return keypoints.flatten()
         return None
     except Exception as e:
         logging.error(f"Error processing frame: {str(e)}")
         return None
 
 def preprocess_dataset(config, hands):
-    """Process video dataset to extract keypoint sequences and save them."""
     data_config = config["data_collection"]
     preprocess_config = config["preprocessing"]
     dataset_dir = data_config["dataset_dir"]
     output_dir = preprocess_config["processed_dataset_dir"]
     gestures = data_config["gestures"]
-    min_confidence = preprocess_config["min_detection_confidence"]
-    default_sequence_length = preprocess_config["sequence_length"]
+    sequence_length = preprocess_config["sequence_length"]
 
-    # Create output directory
     os.makedirs(output_dir, exist_ok=True)
     logging.info(f"Output directory: {output_dir}")
 
@@ -69,8 +65,6 @@ def preprocess_dataset(config, hands):
             logging.warning(f"Gesture directory {gesture_dir} does not exist. Skipping.")
             continue
 
-        # Get sequence length for this gesture
-        sequence_length = gestures[gesture].get("sequence_length", default_sequence_length)
         logging.info(f"Processing gesture {gesture} with sequence length {sequence_length}")
 
         videos = sorted([f for f in os.listdir(gesture_dir) if f.endswith(".mp4")])
@@ -81,7 +75,6 @@ def preprocess_dataset(config, hands):
                 logging.warning(f"Failed to open video: {video_path}")
                 continue
 
-            # Collect all keypoints from the video
             keypoints_list = []
             valid_frames = 0
             total_frames = 0
@@ -97,17 +90,15 @@ def preprocess_dataset(config, hands):
 
             cap.release()
 
-            # Validate video quality
             if total_frames == 0 or (valid_frames / total_frames) < 0.5:
                 logging.warning(f"Low hand detection rate ({valid_frames}/{total_frames}) in {video_path}. Skipping.")
                 continue
 
-            # Segment keypoints into sequences
             num_frames = len(keypoints_list)
             for start_idx in range(0, num_frames, sequence_length):
                 sequence = keypoints_list[start_idx:start_idx + sequence_length]
                 if len(sequence) == sequence_length:
-                    sequence_array = np.array(sequence)  # Shape: (sequence_length, 63)
+                    sequence_array = np.array(sequence)
                     output_path = os.path.join(output_gesture_dir, f"{video.replace('.mp4', '')}_seq_{start_idx//sequence_length:03d}.npy")
                     np.save(output_path, sequence_array)
                     logging.debug(f"Saved keypoint sequence to {output_path}")
@@ -117,7 +108,6 @@ def preprocess_dataset(config, hands):
             logging.info(f"Processed video {video_path}: {valid_frames}/{total_frames} valid frames, saved {num_frames//sequence_length} sequences")
 
 def main():
-    """Main function to preprocess video dataset."""
     try:
         config = load_config()
         hands = initialize_mediapipe(config["preprocessing"]["min_detection_confidence"])

@@ -6,8 +6,7 @@
   "pinch_out": " Zoom in or increase volume.",
   "swipe_up": " Scroll up.",
   "swipe_down": " Scroll down.",
-  "two_finger_point": " Move cursor or select.",
-  "fist": " Close window or cancel.",
+  "point_and_move": " Move cursor or select.",
   "two_finger_index": "Mouse left click",
   "two_finger_middle": "Mouse right click"
 }

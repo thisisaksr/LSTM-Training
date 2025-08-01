@@ -15,6 +15,8 @@ import keras
 
 # Suppress TensorFlow warnings
 os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+tf.get_logger().setLevel("ERROR")
 
 # Custom Self-Attention Layer
 @keras.saving.register_keras_serializable()
@@ -72,6 +74,8 @@ def load_config(config_path="config.json"):
             raise ValueError("Sequence length must be positive")
         if not config.get("data_collection", {}).get("gestures"):
             raise ValueError("No gestures defined in config")
+        if not config.get("training", {}).get("model_save_paths"):
+            raise ValueError("No model save paths defined in config")
         return config
     except FileNotFoundError:
         logging.error(f"Config file {config_path} not found.")
@@ -207,30 +211,67 @@ def compute_metrics(y_true, y_pred, gestures, present_gestures):
         "per_class_specificity": {gestures[i]: float(specificity[i]) for i in range(num_classes)}
     }
 
-def save_metrics(metrics, output_dir, sequence_length, metric_type, gestures, epoch=None):
+def save_metrics(metrics, output_dir, sequence_length, metric_type, gestures, epoch=None, model_save_path=None):
     os.makedirs(output_dir, exist_ok=True)
     metrics_file = os.path.join(output_dir, f"metrics_seq{sequence_length}.json")
     all_metrics = {}
+    timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
     if os.path.exists(metrics_file):
-        with open(metrics_file, "r") as f:
-            all_metrics = json.load(f)
-    
+        try:
+            with open(metrics_file, "r") as f:
+                all_metrics = json.load(f)
+        except json.JSONDecodeError:
+            logging.warning(f"Corrupted metrics file {metrics_file}. Starting fresh.")
+
+    all_metrics.setdefault("sequence_length", sequence_length)
+    all_metrics.setdefault("model_save_path", model_save_path)
+    all_metrics.setdefault("gestures", gestures)
+    all_metrics.setdefault("training", {"epochs": [], "metrics": []})
+    all_metrics.setdefault("validation", {"epochs": [], "metrics": []})
+    all_metrics.setdefault("test", {})
+
+    def serialize_metrics(metrics_dict):
+        serialized = {}
+        for k, v in metrics_dict.items():
+            if isinstance(v, (np.floating, np.integer)):
+                serialized[k] = float(v)
+            elif isinstance(v, dict):
+                serialized[k] = {kk: float(vv) if isinstance(vv, (np.floating, np.integer)) else vv for kk, vv in v.items()}
+            elif isinstance(v, list):
+                serialized[k] = [float(vv) if isinstance(vv, (np.floating, np.integer)) else vv for vv in v]
+            else:
+                serialized[k] = v
+        return serialized
+
     if metric_type == "training":
-        all_metrics.setdefault("training", {"loss": [], "accuracy": [], "gestures": gestures})
-        all_metrics["training"]["loss"].append(float(metrics.get("loss", 0.0)))
-        all_metrics["training"]["accuracy"].append(float(metrics.get("accuracy", 0.0)))
+        all_metrics["training"]["epochs"].append({
+            "epoch": epoch + 1,
+            "timestamp": timestamp,
+            "metrics": serialize_metrics({
+                "loss": metrics.get("loss", 0.0),
+                "accuracy": metrics.get("accuracy", 0.0)
+            })
+        })
     elif metric_type == "validation":
-        all_metrics.setdefault("validation", {"gestures": gestures})
-        for key, value in metrics.items():
-            if key.startswith("val_"):
-                all_metrics["validation"].setdefault(key, []).append(value if isinstance(value, (list, dict)) else float(value))
+        all_metrics["validation"]["epochs"].append({
+            "epoch": epoch + 1,
+            "timestamp": timestamp,
+            "metrics": serialize_metrics(metrics)  # Save all validation metrics as-is
+        })
     elif metric_type == "test":
-        all_metrics["test"] = {k: v if isinstance(v, (list, dict)) else float(v) for k, v in metrics.items()}
-        all_metrics["test"]["gestures"] = gestures
-    
-    with open(metrics_file, "w") as f:
-        json.dump(all_metrics, f, indent=4)
-    logging.info(f"Saved {metric_type} metrics for sequence length {sequence_length} to {metrics_file}")
+        all_metrics["test"] = {
+            "timestamp": timestamp,
+            "metrics": serialize_metrics(metrics)
+        }
+
+    try:
+        with open(metrics_file, "w") as f:
+            json.dump(all_metrics, f, indent=4)
+        logging.info(f"Saved {metric_type} metrics for sequence length {sequence_length} to {metrics_file}")
+    except Exception as e:
+        logging.error(f"Failed to save metrics to {metrics_file}: {str(e)}")
+
 
 def main():
     try:
@@ -244,7 +285,10 @@ def main():
 
         # Setup logging
         setup_logging(log_config["log_dir"], log_config["log_level"])
-
+        os.makedirs("checkpoints", exist_ok=True)
+        os.makedirs("models", exist_ok=True)
+        os.makedirs("metric", exist_ok=True)
+        logging.info("Creating sequences...")
         # Create sequences
         logging.info("Creating sequences...")
         sequence_groups = create_sequences(config, keypoint_dir, default_sequence_length, gestures)
@@ -280,10 +324,15 @@ def main():
 
             # Callbacks
             os.makedirs("checkpoints", exist_ok=True)
+            model_save_path = train_config["model_save_paths"].get(str(sequence_length))
+            if not model_save_path:
+                logging.error(f"No model save path defined for sequence length {sequence_length}")
+                raise ValueError(f"No model save path defined for sequence length {sequence_length}")
+            checkpoint_path = os.path.join("checkpoints", f"lstm_model_seq{sequence_length}" + "_{epoch:02d}_acc{val_accuracy:.4f}.keras")
             callbacks = [
                 EarlyStopping(monitor="val_loss", patience=10, restore_best_weights=True, verbose=1),
                 ModelCheckpoint(
-                    os.path.join("checkpoints", f"lstm_model_seq{sequence_length}" + "_{epoch:02d}_acc{val_accuracy:.4f}.keras"),
+                    checkpoint_path,
                     monitor="val_accuracy", save_best_only=True, mode="max", verbose=1
                 ),
                 ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=3, min_lr=1e-6, verbose=1)
@@ -297,23 +346,43 @@ def main():
                     self.gestures = gestures
                     self.present_gestures = present_gestures
                     self.compute_validation_metrics = len(np.unique(y_val.argmax(axis=1))) > 1
+                    if not self.compute_validation_metrics:
+                        logging.warning("Validation metrics cannot be computed: insufficient unique classes in y_val")
 
                 def on_epoch_begin(self, epoch, logs=None):
                     self.epoch_bar = tqdm(total=1, desc=f"Epoch {epoch+1}/{train_config['epochs']}", unit="epoch")
 
                 def on_epoch_end(self, epoch, logs=None):
                     self.epoch_bar.update(1)
+                    self.epoch_bar.set_postfix({
+                        'loss': f"{logs.get('loss', 0.0):.4f}",
+                        'accuracy': f"{logs.get('accuracy', 0.0):.4f}"
+                    })
                     self.epoch_bar.close()
-                    save_metrics(logs, self.output_dir, sequence_length, "training", self.gestures, epoch)
+
+                    # Save training metrics
+                    save_metrics(logs, self.output_dir, sequence_length, "training", self.gestures, epoch, model_save_path)
+
+                    # Compute and save validation metrics
                     if self.compute_validation_metrics:
                         y_val_pred = self.model.predict(X_val, verbose=0)
                         val_metrics = compute_metrics(y_val, y_val_pred, self.gestures, self.present_gestures)
-                        logs.update({f"val_{k}": v for k, v in val_metrics.items()})
-                        logging.info(f"Epoch {epoch+1}: F1 Macro = {val_metrics['f1_macro']:.4f}, "
-                                     f"Precision Macro = {val_metrics['precision_macro']:.4f}, "
-                                     f"Recall Macro = {val_metrics['recall_macro']:.4f}")
-                        save_metrics(val_metrics, self.output_dir, sequence_length, "validation", self.gestures, epoch)
+                        # Ensure val_loss, val_accuracy, and val_opt_score are included
+                        val_metrics["val_loss"] = float(logs.get("val_loss", 0.0))
+                        val_metrics["val_accuracy"] = float(logs.get("val_accuracy", 0.0))
+                        val_metrics["val_opt_score"] = float(val_metrics["val_loss"] + (1.0 - val_metrics["val_accuracy"]))
+                        logs.update({k: v for k, v in val_metrics.items()})
 
+                        print(f"Epoch {epoch+1} Metrics:")
+                        print(f"  Training Loss: {logs.get('loss', 0.0):.4f}, Training Accuracy: {logs.get('accuracy', 0.0):.4f}")
+                        print(f"  Validation Loss: {val_metrics['val_loss']:.4f}, Validation Accuracy: {val_metrics['val_accuracy']:.4f}")
+                        print(f"  F1 Macro: {val_metrics['f1_macro']:.4f}, Precision Macro: {val_metrics['precision_macro']:.4f}, "
+                            f"Recall Macro: {val_metrics['recall_macro']:.4f}, Opt Score: {val_metrics['val_opt_score']:.4f}")
+
+                        save_metrics(val_metrics, self.output_dir, sequence_length, "validation", self.gestures, epoch, model_save_path)
+                    else:
+                        logging.warning(f"Epoch {epoch+1}: Skipping validation metrics due to insufficient data")
+            
             callbacks.append(ProgressAndMetrics("metric", gestures, present_gestures))
 
             # Train model
@@ -330,9 +399,9 @@ def main():
             # Evaluate on test set
             y_pred = model.predict(X_test, verbose=0)
             test_metrics = compute_metrics(y_test, y_pred, gestures, present_gestures)
-            save_metrics(test_metrics, "metric", sequence_length, "test", gestures)
-            model.save(f"{train_config['model_save_path'].replace('.keras', f'_seq{sequence_length}.keras')}")
-            logging.info(f"Saved model and test metrics for sequence length {sequence_length}")
+            save_metrics(test_metrics, "metric", sequence_length, "test", gestures, model_save_path=model_save_path)
+            model.save(model_save_path)
+            logging.info(f"Saved model for sequence length {sequence_length} to {model_save_path}")
 
     except Exception as e:
         logging.error(f"Training failed: {str(e)}")

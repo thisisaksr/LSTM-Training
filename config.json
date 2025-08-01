@@ -1,9 +1,9 @@
 {
   "data_collection": {
-    "num_samples_per_gesture": 200,
+    "num_samples_per_gesture": 100,
     "fps": 30,
     "resolution": [640, 480],
-    "camera_index": 1,
+    "camera_index": 0,
     "dataset_dir": "dynamic_dataset",
     "machine_id": "machine_01",
     "gestures": {
@@ -42,25 +42,20 @@
         "gesture_type": "dynamic",
         "video_duration_seconds": 2.0
       },
-      "two_finger_point": {
-        "sequence_length": 1,
-        "gesture_type": "static",
-        "video_duration_seconds": 0.5
+      "point_and_move": {
+        "sequence_length": 10,
+        "gesture_type": "dynamic",
+        "video_duration_seconds": 2.0
       },
       "two_finger_index": {
         "sequence_length": 10,
         "gesture_type": "dynamic",
-        "video_duration_seconds": 1
+        "video_duration_seconds": 2.0
       },
       "two_finger_middle": {
         "sequence_length": 10,
         "gesture_type": "dynamic",
-        "video_duration_seconds": 1
-      },
-      "fist": {
-        "sequence_length": 1,
-        "gesture_type": "static",
-        "video_duration_seconds": 0.5
+        "video_duration_seconds": 2.0
       }
     }
   },
@@ -77,10 +72,14 @@
     "validation_split": 0.2,
     "metric_save_path": "metric/",
     "model_save_path": "models/lstm_gesture_model.keras",
+    "model_save_paths": {
+      "1": "models/lstm_gesture_model_seq1.keras",
+      "10": "models/lstm_gesture_model_seq10.keras"
+    },
     "learning_rate": 0.001
   },
   "recognition": {
-    "camera_index": 1,
+    "camera_index": 0,
     "min_detection_confidence": 0.5,
     "confidence_threshold": 0.8,
     "gesture_mappings": {
@@ -123,7 +122,7 @@
         "scroll_sensitivity": 2.0,
         "scroll_threshold": 5
       },
-      "two_finger_point": {
+      "point_and_move": {
         "action": "mouse_move",
         "params": {},
         "confidence_threshold": 0.6
@@ -136,12 +135,6 @@
       "two_finger_middle": {
         "action": "mouse_click",
         "params": { "button": "right" },
-        "confidence_threshold": 0.8
-      },
-
-      "fist": {
-        "action": "key_press",
-        "params": { "key": "alt+f4" },
         "confidence_threshold": 0.8
       }
     }
