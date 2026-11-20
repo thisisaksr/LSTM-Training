@@ -10,6 +10,7 @@ A Python-based gesture recognition prototype built using Long Short-Term Memory 
 * **Gyanhari Dahal** (`@Gyanhari` — repository host)
 * **Manish TImsina**(`@thisisaksr`)
 * **Ankit Rawal** (`@thisisaksr`)
+* **Krishna Narayan Shrestha**
 
 ## My Role & Learning
 * Collaborated on project planning, literature review, and system design.
