@@ -8,7 +8,7 @@ A Python-based gesture recognition prototype built using Long Short-Term Memory 
 
 ## Team Members (4-Member Group)
 * **Gyanhari Dahal** (`@Gyanhari` — repository host)
-* **Manish TImsina**(`@thisisaksr`)
+* **Manish TImsina**(`@Manish2467`)
 * **Ankit Rawal** (`@thisisaksr`)
 * **Krishna Narayan Shrestha**
 
